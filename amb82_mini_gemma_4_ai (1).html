@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="scroll-smooth dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>專題報告｜基於 Realtek AMB82-mini 串接 Android 端 Gemma 4 模型之即時影像理解與智慧助理系統</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            cyber: {
+              bg: '#070b14',
+              panel: '#0f172a',
+              border: '#1e293b',
+              accent: '#22d3ee',
+              indigo: '#818cf8',
+              emerald: '#34d399',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    /* 科技感背景網格 */
+    .tech-grid {
+      background-image: linear-gradient(to right, rgba(34, 211, 238, 0.05) 1px, transparent 1px),
+                        linear-gradient(to bottom, rgba(34, 211, 238, 0.05) 1px, transparent 1px);
+      background-size: 36px 36px;
+    }
+    .dark .tech-grid {
+      background-image: linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+                        linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
+    }
+    .glow-border {
+      box-shadow: 0 0 28px -8px rgba(34, 211, 238, 0.28);
+    }
+    /* 即時編輯模式視覺提示 */
+    .editing-active [contenteditable="true"] {
+      outline: 1.5px dashed #22d3ee;
+      outline-offset: 4px;
+      border-radius: 6px;
+      background-color: rgba(34, 211, 238, 0.06);
+      transition: all 0.2s ease;
+    }
+    /* 側邊欄目前章節高亮樣式 */
+    .nav-link.active {
+      background-color: rgba(34, 211, 238, 0.14);
+      color: #22d3ee;
+      font-weight: 700;
+      border-left: 3px solid #22d3ee;
+    }
+    html:not(.dark) .nav-link.active {
+      background-color: rgba(8, 145, 178, 0.1);
+      color: #0e7490;
+      border-left: 3px solid #0891b2;
+    }
+    /* SVG 流動虛線動畫 */
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .flow-line {
+      stroke-dasharray: 8 4;
+      animation: dashFlow 1.2s linear infinite;
+    }
+    /* 原生 details/summary 手風琴樣式調整 */
+    details summary::-webkit-details-marker {
+      display: none;
+    }
+    details[open] .chevron-icon {
+      transform: rotate(180deg);
+    }
+    /* 列印 / 匯出 PDF 最佳化樣式 */
+    @media print {
+      aside, #mobile-header, #sidebar-overlay, .no-print {
+        display: none !important;
+      }
+      main {
+        margin-left: 0 !important;
+        padding: 0 !important;
+        max-width: 100% !important;
+      }
+      body, html {
+        background: #ffffff !important;
+        color: #0f172a !important;
+      }
+      section, .print-light {
+        break-inside: avoid;
+        page-break-inside: avoid;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+      }
+      details {
+        display: block !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-cyber-bg dark:text-slate-100 font-sans antialiased transition-colors duration-300 tech-grid">
+
+  <!-- 手機版頂部導覽列 -->
+  <header id="mobile-header" class="lg:hidden sticky top-0 z-40 flex items-center justify-between px-4 py-3 bg-white/90 dark:bg-cyber-panel/90 backdrop-blur-md border-b border-slate-200 dark:border-cyber-border no-print">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center text-white shadow">
+        <i class="fa-solid fa-microchip text-sm"></i>
+      </div>
+      <div>
+        <span class="font-bold text-sm tracking-wide block leading-tight">Edge AI 專題報告</span>
+        <span class="text-[10px] font-mono text-cyan-600 dark:text-cyan-400">01357121 李碩崴</span>
+      </div>
+    </div>
+    <button id="menu-toggle" aria-label="開啟目錄選單" class="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <i class="fa-solid fa-bars text-lg"></i>
+    </button>
+  </header>
+
+  <!-- 手機版側邊欄遮罩 -->
+  <div id="sidebar-overlay" class="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm hidden lg:hidden no-print"></div>
+
+  <!-- 左側固定響應式導覽側邊欄 -->
+  <aside id="sidebar" class="fixed top-0 left-0 z-50 h-screen w-72 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 bg-white/95 dark:bg-cyber-panel/95 backdrop-blur-xl border-r border-slate-200 dark:border-cyber-border flex flex-col no-print">
+    <!-- 側邊欄標頭 -->
+    <div class="p-6 border-b border-slate-200 dark:border-cyber-border">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-cyan-500/20">
+            <i class="fa-solid fa-brain text-lg"></i>
+          </div>
+          <div>
+            <h2 class="font-bold text-base leading-tight">AMB82 × Gemma 4</h2>
+            <p class="text-xs text-cyan-600 dark:text-cyan-400 font-mono">01357121 李碩崴</p>
+          </div>
+        </div>
+        <button id="menu-close" aria-label="關閉選單" class="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+        <i class="fa-solid fa-user-check"></i> 個人獨立實作專題
+      </div>
+    </div>
+
+    <!-- 9 大章節導覽連結 -->
+    <nav class="flex-1 overflow-y-auto p-4 space-y-1 text-sm" id="side-nav">
+      <a href="#section-1" class="nav-link active flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">01</span>
+        <span>實作題目</span>
+      </a>
+      <a href="#section-2" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">02</span>
+        <span>實作人員</span>
+      </a>
+      <a href="#section-3" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">03</span>
+        <span>系統功能說明</span>
+      </a>
+      <a href="#section-4" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">04</span>
+        <span>系統方塊圖及運作說明</span>
+      </a>
+      <a href="#section-5" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">05</span>
+        <span>軟體流程圖及設計流程</span>
+      </a>
+      <a href="#section-6" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">06</span>
+        <span>軟硬體整合與除錯</span>
+      </a>
+      <a href="#section-7" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">07</span>
+        <span>系統驗證流程</span>
+      </a>
+      <a href="#section-8" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">08</span>
+        <span>成果展示</span>
+      </a>
+      <a href="#section-9" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 transition">
+        <span class="w-6 text-center font-mono text-xs opacity-75">09</span>
+        <span>個人心得報告</span>
+      </a>
+    </nav>
+
+    <!-- 側邊欄底部註記 -->
+    <div class="p-4 border-t border-slate-200 dark:border-cyber-border text-center">
+      <p class="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+        Realtek AMB82-mini × Gemma 4
+      </p>
+      <p class="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+        Edge AI 多模態專題報告
+      </p>
+    </div>
+  </aside>
+
+  <!-- 主要內容區 -->
+  <main class="lg:ml-72 min-h-screen px-4 sm:px-8 lg:px-12 py-8 max-w-6xl mx-auto space-y-12">
+
+    <!-- 右上角工具按鈕列 -->
+    <div class="no-print flex flex-wrap items-center justify-end gap-2.5 -mb-6">
+      <button id="theme-toggle" class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-cyan-300 border border-slate-200 dark:border-slate-700 shadow-sm hover:border-cyan-400 transition">
+        <i id="theme-icon" class="fa-solid fa-sun"></i>
+        <span id="theme-text">淺色模式</span>
+      </button>
+      <button id="edit-toggle" class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm hover:border-cyan-400 hover:text-cyan-600 dark:hover:text-cyan-400 transition">
+        <i class="fa-solid fa-pen-to-square"></i>
+        <span id="edit-toggle-text">開啟編輯模式</span>
+      </button>
+      <button onclick="window.print()" class="flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-cyan-500 to-indigo-600 text-white shadow-lg shadow-cyan-500/20 hover:opacity-90 transition">
+        <i class="fa-solid fa-file-pdf"></i>
+        <span>列印 / 匯出 PDF</span>
+      </button>
+    </div>
+
+    <!-- 1. 實作題目 -->
+    <section id="section-1" class="relative overflow-hidden rounded-3xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border p-8 sm:p-12 shadow-xl glow-border print-light">
+      <div class="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-cyan-500/10 blur-3xl pointer-events-none"></div>
+      <div class="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
+
+      <div class="relative z-10 space-y-6">
+        <div class="flex flex-wrap gap-2">
+          <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20">01 / 實作題目</span>
+          <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">Realtek AMB82-mini</span>
+          <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">Android Gemma 4</span>
+          <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">Edge AI</span>
+        </div>
+
+        <h1 class="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-tight" contenteditable="false">
+          基於 Realtek AMB82-mini 串接 Android 端 <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-indigo-400">Gemma 4</span> 模型之即時影像理解與智慧助理系統
+        </h1>
+
+        <p class="text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed" contenteditable="false">
+          本專題致力於建構一套<strong>使用 AMB82-mini 串接安卓 Gemma 4 模型之邊緣 AI 應用</strong>。透過微控制器端負責低功耗影像擷取與串流傳輸，搭配 Android 裝置端本地執行 Gemma 4 多模態模型進行語意推理，在免依賴雲端伺服器的前提下，實現具隱私保護、低延遲且可離線運作之即時視覺問答與智慧助理原型系統。
+        </p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-slate-200 dark:border-slate-800">
+          <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+            <p class="text-xs font-mono text-slate-500 dark:text-slate-400 uppercase tracking-wider">實作學號</p>
+            <p class="mt-1 font-bold text-base text-cyan-600 dark:text-cyan-400 font-mono" contenteditable="false">01357121</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+            <p class="text-xs font-mono text-slate-500 dark:text-slate-400 uppercase tracking-wider">實作姓名</p>
+            <p class="mt-1 font-bold text-base" contenteditable="false">李碩崴</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+            <p class="text-xs font-mono text-slate-500 dark:text-slate-400 uppercase tracking-wider">執行形式</p>
+            <p class="mt-1 font-bold text-base text-emerald-600 dark:text-emerald-400" contenteditable="false">個人獨立實作</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 實作人員 -->
+    <section id="section-2" class="space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div>
+          <span class="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-400 uppercase tracking-widest">02 / Author</span>
+          <h2 class="text-2xl sm:text-3xl font-bold mt-1">實作人員</h2>
+        </div>
+        <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20">
+          <i class="fa-solid fa-user"></i> 個人獨立實作
+        </span>
+      </div>
+
+      <div class="overflow-x-auto rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm print-light">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-mono text-xs uppercase">
+              <th class="py-4 px-6 w-36">學號</th>
+              <th class="py-4 px-6 w-32">姓名</th>
+              <th class="py-4 px-6 w-36">組別形式</th>
+              <th class="py-4 px-6">負責項目</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+              <td class="py-5 px-6 font-mono font-bold text-cyan-600 dark:text-cyan-400" contenteditable="false">01357121</td>
+              <td class="py-5 px-6 font-bold text-base" contenteditable="false">李碩崴</td>
+              <td class="py-5 px-6">
+                <span class="inline-block px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">個人獨立實作</span>
+              </td>
+              <td class="py-5 px-6 text-slate-600 dark:text-slate-300 leading-relaxed" contenteditable="false">
+                獨立完成：<strong>系統架構設計</strong>、<strong>AMB82-mini 韌體與影像串流開發</strong>、<strong>Android 端 Gemma 4 模型串接</strong>、<strong>軟硬體除錯</strong>、<strong>系統驗證</strong>與<strong>報告撰寫</strong>。
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3. 系統功能說明 -->
+    <section id="section-3" class="space-y-6">
+      <div>
+        <span class="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-400 uppercase tracking-widest">03 / Key Features</span>
+        <h2 class="text-2xl sm:text-3xl font-bold mt-1">系統功能說明</h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="p-6 rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border hover:border-cyan-400/50 transition shadow-sm print-light">
+          <div class="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center mb-4">
+            <i class="fa-solid fa-video text-xl"></i>
+          </div>
+          <h3 class="font-bold text-lg mb-2" contenteditable="false">即時影像擷取與串流</h3>
+          <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" contenteditable="false">
+            由 Realtek AMB82-mini 透過板載相機模組與硬體編碼器擷取即時畫面，經由區域 Wi-Fi 網路以 RTSP / HTTP 串流協定穩定傳送至 Android 裝置端，兼顧低功耗與即時預覽品質。
+          </p>
+        </div>
+
+        <div class="p-6 rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border hover:border-sky-400/50 transition shadow-sm print-light">
+          <div class="w-12 h-12 rounded-xl bg-sky-500/10 text-sky-500 flex items-center justify-center mb-4">
+            <i class="fa-solid fa-crop-simple text-xl"></i>
+          </div>
+          <h3 class="font-bold text-lg mb-2" contenteditable="false">關鍵影格取樣與前處理</h3>
+          <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" contenteditable="false">
+            Android 端可依使用者點擊或特定事件觸發擷取關鍵影格，自動執行尺寸縮放、方向旋轉校正與影像壓縮格式轉換，大幅降低推論過程中的記憶體負擔與傳輸耗時。
+          </p>
+        </div>
+
+        <div class="p-6 rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border hover:border-indigo-400/50 transition shadow-sm print-light">
+          <div class="w-12 h-12 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center mb-4">
+            <i class="fa-solid fa-robot text-xl"></i>
+          </div>
+          <h3 class="font-bold text-lg mb-2" contenteditable="false">Gemma 4 本地多模態推論</h3>
+          <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" contenteditable="false">
+            在 Android 裝置端直接呼叫本地部署之 Gemma 4 多模態模型，將影像與文字 Prompt 進行整合推理，產出場景描述、物件辨識與智慧問答建議，完全無需上傳雲端即可保障隱私。
+          </p>
+        </div>
+
+        <div class="p-6 rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border hover:border-emerald-400/50 transition shadow-sm print-light">
+          <div class="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mb-4">
+            <i class="fa-solid fa-display text-xl"></i>
+          </div>
+          <h3 class="font-bold text-lg mb-2" contenteditable="false">結構化結果顯示與互動</h3>
+          <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed" contenteditable="false">
+            將 Gemma 4 的推論輸出以清晰簡潔的卡片介面呈現，支援連線狀態提示、斷線手動重新連線、推論耗時顯示以及基礎例外錯誤提示，全面提升操作體驗與實測穩定度。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 系統方塊圖 及 系統運作說明 -->
+    <section id="section-4" class="space-y-6">
+      <div>
+        <span class="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-400 uppercase tracking-widest">04 / System Architecture</span>
+        <h2 class="text-2xl sm:text-3xl font-bold mt-1">系統方塊圖 及 系統運作說明</h2>
+      </div>
+
+      <div class="p-6 sm:p-8 rounded-3xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm space-y-8 print-light">
+        <!-- SVG 系統方塊圖 -->
+        <div class="w-full overflow-x-auto pb-2">
+          <svg viewBox="0 0 880 210" class="w-full min-w-[660px] h-auto select-none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="系統方塊圖">
+            <defs>
+              <linearGradient id="gradCyan" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.08" />
+              </linearGradient>
+              <linearGradient id="gradIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#6366f1" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.08" />
+              </linearGradient>
+              <linearGradient id="gradEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#10b981" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.08" />
+              </linearGradient>
+              <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee" />
+              </marker>
+              <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
+              </marker>
+            </defs>
+
+            <!-- 模組 1：AMB82-mini 邊緣端 -->
+            <rect x="20" y="35" width="230" height="140" rx="18" fill="url(#gradCyan)" stroke="#22d3ee" stroke-width="2" />
+            <text x="135" y="70" text-anchor="middle" fill="#22d3ee" font-family="monospace" font-size="11" font-weight="bold">EDGE SENSOR NODE</text>
+            <text x="135" y="98" text-anchor="middle" class="fill-slate-900 dark:fill-white" font-size="17" font-weight="bold">AMB82-mini 邊緣端</text>
+            <text x="135" y="126" text-anchor="middle" class="fill-slate-600 dark:fill-slate-300" font-size="12">板載相機模組影像擷取</text>
+            <text x="135" y="148" text-anchor="middle" class="fill-slate-500 dark:fill-slate-400" font-size="11">硬體編碼 / Wi-Fi 串流輸出</text>
+
+            <!-- 連接箭頭 1：RTSP / HTTP -->
+            <line x1="250" y1="105" x2="318" y2="105" stroke="#22d3ee" stroke-width="2.5" class="flow-line" marker-end="url(#arrowCyan)" />
+            <rect x="256" y="76" width="58" height="20" rx="6" class="fill-cyan-50 dark:fill-cyan-950" stroke="#22d3ee" stroke-width="1" />
+            <text x="285" y="90" text-anchor="middle" fill="#22d3ee" font-family="monospace" font-size="10" font-weight="bold">RTSP/HTTP</text>
+
+            <!-- 模組 2：Android App 中介與介面 -->
+            <rect x="325" y="35" width="230" height="140" rx="18" fill="url(#gradIndigo)" stroke="#818cf8" stroke-width="2" />
+            <text x="440" y="70" text-anchor="middle" fill="#818cf8" font-family="monospace" font-size="11" font-weight="bold">ANDROID APP</text>
+            <text x="440" y="98" text-anchor="middle" class="fill-slate-900 dark:fill-white" font-size="17" font-weight="bold">中介與互動介面</text>
+            <text x="440" y="126" text-anchor="middle" class="fill-slate-600 dark:fill-slate-300" font-size="12">串流接收與關鍵影格取樣</text>
+            <text x="440" y="148" text-anchor="middle" class="fill-slate-500 dark:fill-slate-400" font-size="11">影像縮放 / Prompt 組裝</text>
+
+            <!-- 連接箭頭 2：本地呼叫 -->
+            <line x1="555" y1="105" x2="623" y2="105" stroke="#34d399" stroke-width="2.5" class="flow-line" marker-end="url(#arrowEmerald)" />
+            <rect x="562" y="76" width="56" height="20" rx="6" class="fill-emerald-50 dark:fill-emerald-950" stroke="#34d399" stroke-width="1" />
+            <text x="590" y="90" text-anchor="middle" fill="#34d399" font-family="sans-serif" font-size="10" font-weight="bold">本地呼叫</text>
+
+            <!-- 模組 3：Gemma 4 模型裝置端 -->
+            <rect x="630" y="35" width="230" height="140" rx="18" fill="url(#gradEmerald)" stroke="#34d399" stroke-width="2" />
+            <text x="745" y="70" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="11" font-weight="bold">ON-DEVICE AI</text>
+            <text x="745" y="98" text-anchor="middle" class="fill-slate-900 dark:fill-white" font-size="17" font-weight="bold">Gemma 4 模型裝置端</text>
+            <text x="745" y="126" text-anchor="middle" class="fill-slate-600 dark:fill-slate-300" font-size="12">本地多模態視覺語意推理</text>
+            <text x="745" y="148" text-anchor="middle" class="fill-slate-500 dark:fill-slate-400" font-size="11">回傳分析結果至 UI 顯示</text>
+          </svg>
+        </div>
+
+        <!-- 系統運作說明 -->
+        <div class="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-3 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+          <h3 class="text-lg font-bold text-cyan-600 dark:text-cyan-400">系統運作說明</h3>
+          <p contenteditable="false">
+            系統開機後，<strong>AMB82-mini 邊緣端</strong>會自動連線至指定的區域 Wi-Fi 網路，並啟動硬體編碼的 RTSP / HTTP 影像串流服務。<strong>Android App（中介與互動介面）</strong>透過區域網路位址連線接收即時畫面並顯示於預覽視窗；當使用者點擊觸發辨識或輸入問題時，App 會擷取當前影格、縮放與校正方向至模型建議解析度，連同結構化 Prompt 送入本地端 <strong>Gemma 4 模型裝置端</strong>進行多模態推論。最後由 Gemma 4 將視覺理解結果以繁體中文回傳，並於 Android 介面上即時顯示，全程不依賴外部雲端伺服器。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 軟體流程圖 及 軟體設計流程 -->
+    <section id="section-5" class="space-y-6">
+      <div>
+        <span class="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-400 uppercase tracking-widest">05 / Software Flowchart &amp; Design</span>
+        <h2 class="text-2xl sm:text-3xl font-bold mt-1">軟體流程圖 及 軟體設計流程</h2>
+      </div>
+
+      <div class="p-6 sm:p-8 rounded-3xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm space-y-8 print-light">
+        <!-- 水平 Flexbox 軟體流程圖 -->
+        <div class="flex flex-col md:flex-row items-stretch justify-between gap-3">
+          <div class="flex-1 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 border-t-4 border-t-cyan-400 text-center">
+            <span class="block text-[10px] font-mono text-cyan-500 font-bold mb-1">STEP 1</span>
+            <h4 class="font-bold text-sm">1. 初始化</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">AMB82 連網並啟動影像串流</p>
+          </div>
+          <div class="flex items-center justify-center text-cyan-400 font-bold text-lg">
+            <i class="fa-solid fa-arrow-right hidden md:block"></i>
+            <i class="fa-solid fa-arrow-down md:hidden"></i>
+          </div>
+
+          <div class="flex-1 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 border-t-4 border-t-sky-400 text-center">
+            <span class="block text-[10px] font-mono text-sky-500 font-bold mb-1">STEP 2</span>
+            <h4 class="font-bold text-sm">2. 串流連線</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Android 建立 RTSP/HTTP 連線</p>
+          </div>
+          <div class="flex items-center justify-center text-sky-400 font-bold text-lg">
+            <i class="fa-solid fa-arrow-right hidden md:block"></i>
+            <i class="fa-solid fa-arrow-down md:hidden"></i>
+          </div>
+
+          <div class="flex-1 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 border-t-4 border-t-indigo-400 text-center">
+            <span class="block text-[10px] font-mono text-indigo-500 font-bold mb-1">STEP 3</span>
+            <h4 class="font-bold text-sm">3. 影格擷取</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">觸發拍照並縮放前處理</p>
+          </div>
+          <div class="flex items-center justify-center text-indigo-400 font-bold text-lg">
+            <i class="fa-solid fa-arrow-right hidden md:block"></i>
+            <i class="fa-solid fa-arrow-down md:hidden"></i>
+          </div>
+
+          <div class="flex-1 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 border-t-4 border-t-purple-400 text-center">
+            <span class="block text-[10px] font-mono text-purple-500 font-bold mb-1">STEP 4</span>
+            <h4 class="font-bold text-sm">4. 模型推論</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">送入 Gemma 4 多模態推理</p>
+          </div>
+          <div class="flex items-center justify-center text-purple-400 font-bold text-lg">
+            <i class="fa-solid fa-arrow-right hidden md:block"></i>
+            <i class="fa-solid fa-arrow-down md:hidden"></i>
+          </div>
+
+          <div class="flex-1 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 border-t-4 border-t-emerald-400 text-center">
+            <span class="block text-[10px] font-mono text-emerald-500 font-bold mb-1">STEP 5</span>
+            <h4 class="font-bold text-sm">5. 結果顯示</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">解析輸出並更新 UI 狀態</p>
+          </div>
+        </div>
+
+        <!-- 軟體設計流程說明 -->
+        <div class="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-3 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+          <h3 class="text-lg font-bold text-indigo-600 dark:text-indigo-400">軟體設計流程：「模組解耦、逐層驗證」</h3>
+          <p contenteditable="false">
+            在個人獨立開發的過程中，為降低除錯複雜度，我採用<strong>「模組解耦、逐層驗證」</strong>的開發策略：首先單獨驗證 AMB82-mini 在區域網路內的影像串流穩定度與解析度設定，確保前端感測端穩定輸出；接著於 Android 端建立可獨立測試的串流接收與影格擷取模組，確認影像尺寸縮放與方向校正無誤；最後才接入 Gemma 4 本地推論引擎，並導入非同步執行緒與例外處理機制，避免模型推理運算阻塞 UI 主執行緒。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. 軟硬體整合與除錯 -->
+    <section id="section-6" class="space-y-6">
+      <div>
+        <span class="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-400 uppercase tracking-widest">06 / Integration &amp; Debugging</span>
+        <h2 class="text-2xl sm:text-3xl font-bold mt-1">軟硬體整合與除錯</h2>
+      </div>
+
+      <div class="space-y-3">
+        <!-- 問題 1 -->
+        <details open class="group rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border overflow-hidden print-light">
+          <summary class="flex items-center justify-between p-5 cursor-pointer font-bold hover:bg-slate-50 dark:hover:bg-slate-800/50 transition select-none">
+            <span class="flex items-center gap-3">
+              <span class="px-2.5 py-0.5 rounded-md text-xs font-mono bg-amber-500/15 text-amber-600 dark:text-amber-400">問題 01</span>
+              無線網路串流延遲與畫面卡頓
+            </span>
+            <i class="fa-solid fa-chevron-down chevron-icon text-slate-400 transition-transform duration-200"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-4 border-t border-slate-100 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400 space-y-2 leading-relaxed">
+            <p><strong class="text-slate-800 dark:text-slate-200">問題現象：</strong>初始設定過高解析度與位元率時，Wi-Fi 頻寬波動導致 Android 端緩衝累積，畫面延遲高達數秒且偶發卡頓。</p>
+            <p><strong class="text-emerald-600 dark:text-emerald-400">解決方案：</strong>下調 AMB82-mini 輸出解析度至適合模型辨識的規格，並最佳化串流緩衝策略與取樣頻率，使即時預覽與關鍵影格取樣延遲大幅降低。</p>
+          </div>
+        </details>
+
+        <!-- 問題 2 -->
+        <details class="group rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border overflow-hidden print-light">
+          <summary class="flex items-center justify-between p-5 cursor-pointer font-bold hover:bg-slate-50 dark:hover:bg-slate-800/50 transition select-none">
+            <span class="flex items-center gap-3">
+              <span class="px-2.5 py-0.5 rounded-md text-xs font-mono bg-rose-500/15 text-rose-600 dark:text-rose-400">問題 02</span>
+              連續推論導致 Android 端記憶體壓力過高
+            </span>
+            <i class="fa-solid fa-chevron-down chevron-icon text-slate-400 transition-transform duration-200"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-4 border-t border-slate-100 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400 space-y-2 leading-relaxed">
+            <p><strong class="text-slate-800 dark:text-slate-200">問題現象：</strong>若在未釋放前一張影格資源的情況下連續觸發 Gemma 4 推論，Android 裝置容易出現明顯卡頓甚至 OOM（記憶體不足）閃退風險。</p>
+            <p><strong class="text-emerald-600 dark:text-emerald-400">解決方案：</strong>導入推論鎖定狀態（Busy Flag）防止重複堆疊請求，並在每次推論結束後立即執行 Bitmap 資源回收機制，確保長時間運作之記憶體穩定性。</p>
+          </div>
+        </details>
+
+        <!-- 問題 3 -->
+        <details class="group rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border overflow-hidden print-light">
+          <summary class="flex items-center justify-between p-5 cursor-pointer font-bold hover:bg-slate-50 dark:hover:bg-slate-800/50 transition select-none">
+            <span class="flex items-center gap-3">
+              <span class="px-2.5 py-0.5 rounded-md text-xs font-mono bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">問題 03</span>
+              模型輸出格式不一致影響介面顯示
+            </span>
+            <i class="fa-solid fa-chevron-down chevron-icon text-slate-400 transition-transform duration-200"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-4 border-t border-slate-100 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400 space-y-2 leading-relaxed">
+            <p><strong class="text-slate-800 dark:text-slate-200">問題現象：</strong>使用開放式 Prompt 時，Gemma 4 偶爾會回傳過長段落或格式發散的描述，導致行動裝置小螢幕閱讀不易。</p>
+            <p><strong class="text-emerald-600 dark:text-emerald-400">解決方案：</strong>於系統提示詞（System Prompt）中明確規範回答語言（繁體中文）、條列重點與字數上限，使輸出結果保持精簡、結構一致且便於即時展示。</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- 7. 系統驗證流程 -->
+    <section id="section-7" class="space-y-6">
+      <div>
+        <span class="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-400 uppercase tracking-widest">07 / Verification &amp; Testing</span>
+        <h2 class="text-2xl sm:text-3xl font-bold mt-1">系統驗證流程</h2>
+      </div>
+
+      <div class="overflow-x-auto rounded-2xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm print-light">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-mono text-xs uppercase">
+              <th class="py-4 px-5">測試項目</th>
+              <th class="py-4 px-5">驗證方式</th>
+              <th class="py-4 px-5">預期結果</th>
+              <th class="py-4 px-5 text-center">狀態</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+              <td class="py-4 px-5 font-bold">AMB82-mini 連網與串流啟動</td>
+              <td class="py-4 px-5 text-slate-600 dark:text-slate-400">上電後以播放器連線至指定 IP 串流位址</td>
+              <td class="py-4 px-5 text-slate-600 dark:text-slate-400">30 秒內成功顯示即時影像畫面</td>
+              <td class="py-4 px-5 text-center">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+                  <i class="fa-solid fa-check"></i> 通過
+                </span>
+              </td>
+            </tr>
+            <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+              <td class="py-4 px-5 font-bold">Android 端影格擷取與前處理</td>
+              <td class="py-4 px-5 text-slate-600 dark:text-slate-400">連續觸發拍照取樣並檢查影像方向與尺寸</td>
+              <td class="py-4 px-5 text-slate-600 dark:text-slate-400">畫面無旋轉異常且正確縮放</td>
+              <td class="py-4 px-5 text-center">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+                  <i class="fa-solid fa-check"></i> 通過
+                </span>
+              </td>
+            </tr>
+            <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+              <td class="py-4 px-5 font-bold">Gemma 4 本地推論整合</td>
+              <td class="py-4 px-5 text-slate-600 dark:text-slate-400">針對桌面物品與文字標示進行多輪提問</td>
+              <td class="py-4 px-5 text-slate-600 dark:text-slate-400">正確辨識主要物件並回傳繁體中文說明</td>
+              <td class="py-4 px-5 text-center">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+                  <i class="fa-solid fa-check"></i> 通過
+                </span>
+              </td>
+            </tr>
+            <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+              <td class="py-4 px-5 font-bold">異常狀態與重新連線</td>
+              <td class="py-4 px-5 text-slate-600 dark:text-slate-400">短暫中斷 Wi-Fi 後恢復連線</td>
+              <td class="py-4 px-5 text-slate-600 dark:text-slate-400">App 顯示錯誤提示且可重新建立串流</td>
+              <td class="py-4 px-5 text-center">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+                  <i class="fa-solid fa-check"></i> 通過
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 8. 成果展示 -->
+    <section id="section-8" class="space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div>
+          <span class="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-400 uppercase tracking-widest">08 / Demo &amp; Results</span>
+          <h2 class="text-2xl sm:text-3xl font-bold mt-1">成果展示（影片或圖片說明）</h2>
+        </div>
+        <span class="no-print text-xs font-mono text-slate-500 dark:text-slate-400">
+          &lt;!-- 可直接替換為真實照片或 YouTube 影片連結 --&gt;
+        </span>
+      </div>
+
+      <!-- 影片嵌入佔位區 -->
+      <div class="p-4 rounded-3xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm print-light">
+        <div class="w-full aspect-video rounded-2xl bg-slate-100 dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center text-center p-6 space-y-3">
+          <div class="w-16 h-16 rounded-full bg-cyan-500/15 text-cyan-500 flex items-center justify-center text-2xl">
+            <i class="fa-solid fa-play ml-1"></i>
+          </div>
+          <h3 class="font-bold text-lg">實機展示 Demo 影片嵌入區</h3>
+          <p class="text-sm text-slate-500 dark:text-slate-400 max-w-md">
+            請於 HTML 中將此區塊替換為您的 YouTube <code class="font-mono text-xs text-cyan-500">&lt;iframe&gt;</code> 或本地 <code class="font-mono text-xs text-cyan-500">&lt;video&gt;</code> 標籤，即可呈現完整操作展示。
+          </p>
+        </div>
+      </div>
+
+      <!-- 實機圖片展示佔位卡片 -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <figure class="rounded-2xl overflow-hidden bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm print-light">
+          <img src="https://placehold.co/640x400/0f172a/22d3ee?text=AMB82-mini+Hardware" alt="AMB82-mini 實體接線照" class="w-full h-48 object-cover" />
+          <figcaption class="p-4">
+            <h4 class="font-bold text-sm" contenteditable="false">圖 1：AMB82-mini 實體接線照</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1" contenteditable="false">展示開發板相機模組、供電配置與測試環境。</p>
+          </figcaption>
+        </figure>
+
+        <figure class="rounded-2xl overflow-hidden bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm print-light">
+          <img src="https://placehold.co/640x400/0f172a/818cf8?text=Android+App+Screenshot" alt="Android App 辨識截圖" class="w-full h-48 object-cover" />
+          <figcaption class="p-4">
+            <h4 class="font-bold text-sm" contenteditable="false">圖 2：Android App 辨識截圖</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1" contenteditable="false">顯示即時串流預覽畫面與 Gemma 4 繁體中文回覆。</p>
+          </figcaption>
+        </figure>
+
+        <figure class="rounded-2xl overflow-hidden bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm print-light">
+          <img src="https://placehold.co/640x400/0f172a/34d399?text=Edge+AI+Demo+Scene" alt="系統實際運作測試場景" class="w-full h-48 object-cover" />
+          <figcaption class="p-4">
+            <h4 class="font-bold text-sm" contenteditable="false">圖 3：系統實際運作測試場景</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1" contenteditable="false">區域網路離線環境下之多模態視覺問答實測。</p>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 9. 個人心得報告 -->
+    <section id="section-9" class="space-y-6">
+      <div>
+        <span class="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-400 uppercase tracking-widest">09 / Reflection</span>
+        <h2 class="text-2xl sm:text-3xl font-bold mt-1">個人心得報告</h2>
+      </div>
+
+      <div class="p-8 rounded-3xl bg-white dark:bg-cyber-panel border border-slate-200 dark:border-cyber-border shadow-sm space-y-5 leading-relaxed print-light">
+        <div class="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center text-white font-bold">
+            李
+          </div>
+          <div>
+            <p class="font-bold text-base">李碩崴（01357121）</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 font-mono">單人獨立實作心得</p>
+          </div>
+        </div>
+
+        <p class="text-sm sm:text-base text-slate-700 dark:text-slate-200 text-justify" contenteditable="false">
+          這次專題由我（<strong>01357121 李碩崴</strong>）獨立完成，從硬體端 <strong>Realtek AMB82-mini</strong> 的影像串流設定，到 <strong>Android 端 Gemma 4 模型</strong>的本地推論串接與介面整合，讓我完整走過一次跨裝置邊緣 AI 系統的開發流程。過去做嵌入式或軟體專案時，往往只專注在單一模組能動就好；但這次把微控制器相機與裝置端多模態模型接在一起後，才真正體會到「每一層的小問題都會放大成整體體驗的瓶頸」。
+        </p>
+
+        <p class="text-sm sm:text-base text-slate-700 dark:text-slate-200 text-justify" contenteditable="false">
+          實作過程中，花最多時間的並不是單純呼叫模型，而是處理<strong>跨裝置協定與資源調度</strong>。從 Wi-Fi 區域網路下的串流穩定度、影格解析度與延遲之間的取捨，到 Android 端進行 Gemma 4 推論時的記憶體管理與非同步執行緒控管，只要其中一個環節沒收斂，就很容易出現畫面卡頓、推論阻塞或連線中斷。透過一步步拆解問題、觀察狀態變化並加入保護機制，我學會了先定位瓶頸在哪一層，再有系統地縮小範圍除錯，而不是盲目嘗試修改參數。
+        </p>
+
+        <p class="text-sm sm:text-base text-slate-700 dark:text-slate-200 text-justify" contenteditable="false">
+          同時，這次也讓我對<strong>本地端 AI 與 Prompt 設計</strong>有了更實際的理解。在免依賴雲端 API 的架構下，模型不僅要答得合理，還要配合行動裝置的運算資源與螢幕閱讀習慣，輸出精簡、穩定且具結構性的結果。未來若能進一步優化模型量化設定、自動重連邏輯與低功耗觸發策略，這套 AMB82-mini 搭配 Android Gemma 4 的架構在智慧巡檢、輔助閱讀與家用視覺助理等情境上，都會有很實用的延伸空間。
+        </p>
+      </div>
+    </section>
+
+    <!-- 頁尾 -->
+    <footer class="pt-8 pb-12 text-center text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800">
+      <p class="font-mono">基於 Realtek AMB82-mini 串接 Android 端 Gemma 4 模型之即時影像理解與智慧助理系統</p>
+      <p class="mt-1">01357121 李碩崴（個人獨立實作）｜建議使用 Chrome / Edge 列印匯出為 PDF</p>
+    </footer>
+
+  </main>
+
+  <!-- 互動腳本 -->
+  <script>
+    // 1. 深色 / 淺色模式切換
+    const htmlEl = document.documentElement;
+    const themeToggleBtn = document.getElementById('theme-toggle');
+    const themeIcon = document.getElementById('theme-icon');
+    const themeText = document.getElementById('theme-text');
+
+    themeToggleBtn.addEventListener('click', () => {
+      htmlEl.classList.toggle('dark');
+      const isDark = htmlEl.classList.contains('dark');
+      themeIcon.className = isDark ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+      themeText.textContent = isDark ? '淺色模式' : '深色模式';
+    });
+
+    // 2. 手機版漢堡選單與側邊欄控制
+    const sidebar = document.getElementById('sidebar');
+    const overlay = document.getElementById('sidebar-overlay');
+    const menuToggle = document.getElementById('menu-toggle');
+    const menuClose = document.getElementById('menu-close');
+
+    function openSidebar() {
+      sidebar.classList.remove('-translate-x-full');
+      overlay.classList.remove('hidden');
+    }
+    function closeSidebar() {
+      sidebar.classList.add('-translate-x-full');
+      overlay.classList.add('hidden');
+    }
+
+    menuToggle.addEventListener('click', openSidebar);
+    menuClose.addEventListener('click', closeSidebar);
+    overlay.addEventListener('click', closeSidebar);
+
+    document.querySelectorAll('.nav-link').forEach(link => {
+      link.addEventListener('click', () => {
+        if (window.innerWidth < 1024) closeSidebar();
+      });
+    });
+
+    // 3. 即時編輯模式切換
+    const editToggleBtn = document.getElementById('edit-toggle');
+    const editToggleText = document.getElementById('edit-toggle-text');
+    let isEditing = false;
+
+    editToggleBtn.addEventListener('click', () => {
+      isEditing = !isEditing;
+      document.body.classList.toggle('editing-active', isEditing);
+      document.querySelectorAll('[contenteditable]').forEach(el => {
+        el.setAttribute('contenteditable', isEditing ? 'true' : 'false');
+      });
+      editToggleText.textContent = isEditing ? '關閉編輯模式' : '開啟編輯模式';
+      editToggleBtn.classList.toggle('border-cyan-400', isEditing);
+      editToggleBtn.classList.toggle('text-cyan-500', isEditing);
+    });
+
+    // 4. 捲動時自動高亮左側目前章節
+    const sections = document.querySelectorAll('main section[id]');
+    const navLinks = document.querySelectorAll('#side-nav .nav-link');
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const id = entry.target.getAttribute('id');
+          navLinks.forEach(link => {
+            link.classList.toggle('active', link.getAttribute('href') === `#${id}`);
+          });
+        }
+      });
+    }, {
+      rootMargin: '-20% 0px -65% 0px',
+      threshold: 0
+    });
+
+    sections.forEach(section => observer.observe(section));
+  </script>
+</body>
+</html>
